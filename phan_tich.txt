@@ -1,0 +1,26 @@
+Phần 1 - Phân tích logic: @Secured hay @PreAuthorize ?
+
+Tóm tắt yêu cầu: "Chỉ người tạo ra một tác vụ mới được phép xóa tác vụ đó" yêu cầu kiểm tra quyền dựa trên dữ liệu động (ví dụ: so sánh user đang đăng nhập với người tạo task), tức là cần dùng thông tin method parameter hoặc gọi các phương thức service để xác thực quyền.
+
+So sánh ngắn gọn giữa @Secured và @PreAuthorize:
+- @Secured: đơn giản, chỉ kiểm tra role cố định. Ví dụ: @Secured("ROLE_PO"). Không hỗ trợ SpEL, không truy cập trực tiếp các tham số phương thức, và không dễ dàng để gọi các bean/service trong biểu thức.
+- @PreAuthorize: mạnh hơn, hỗ trợ SpEL (Spring Expression Language). Cho phép truy cập các biến như #id, #taskId, authentication, principal, và gọi các bean Spring (ví dụ @taskService.isTaskOwner(#taskId, authentication.name)). Hỗ trợ biểu thức phức tạp (kết hợp role, kiểm tra dữ liệu, v.v.).
+
+Vì sao chọn @PreAuthorize cho trường hợp này:
+- Yêu cầu phải kiểm tra quyền dựa trên dữ liệu động (ai là người tạo task) — chỉ @PreAuthorize (với SpEL) mới dễ dàng thực hiện việc này.
+- Ta cần kết hợp cả kiểm tra role (DEV/QA/PO/SM) và kiểm tra sở hữu (owner) cùng lúc; @PreAuthorize cho phép viết biểu thức kết hợp như: hasRole('PO') or @taskService.isTaskOwner(#taskId, authentication.name).
+- @PreAuthorize cho phép gọi trực tiếp các phương thức bean (ví dụ taskService) trong biểu thức, rất phù hợp với service helper như isTaskOwner(taskId, username).
+
+Gợi ý triển khai (đã dùng trong controller mẫu):
+- Tạo project: @PreAuthorize("hasRole('PO')")
+- Quản lý sprint: @PreAuthorize("hasRole('SM')")
+- Cập nhật trạng thái task: @PreAuthorize("hasAnyRole('DEV','QA') and @taskService.isTaskOwner(#taskId, authentication.name)")
+- Xóa task: @PreAuthorize("hasRole('PO') or @taskService.isTaskOwner(#taskId, authentication.name)")
+
+Lưu ý thực tiễn:
+- Đảm bảo bean TaskService được khai báo trong Spring context với tên "taskService" (tên bean mặc định là tên class bắt đầu bằng chữ thường nếu dùng @Service), để SpEL "@taskService" có thể gọi được.
+- Kích hoạt method security trong cấu hình Spring Security: thêm @EnableMethodSecurity (hoặc @EnableGlobalMethodSecurity(prePostEnabled = true) cho các phiên bản cũ) để @PreAuthorize có hiệu lực.
+- Trong biểu thức, dùng authentication.name hoặc principal.username tùy vào cấu hình UserDetails để lấy username hiện tại.
+
+Kết luận: @PreAuthorize là lựa chọn phù hợp và cần thiết cho các kiểm tra phân quyền động (theo dữ liệu) như yêu cầu bài toán này.
+
